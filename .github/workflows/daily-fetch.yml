@@ -1,0 +1,62 @@
+name: Daily Instagram snapshot
+
+on:
+  schedule:
+    # 09:00 UTC daily — adjust for your timezone
+    - cron: "0 9 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: daily-instagram-${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  daily-fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Restore snapshot history
+        uses: actions/cache@v4
+        with:
+          path: history/
+          key: instagram-history-${{ secrets.TARGET_USERNAME }}-${{ github.run_id }}
+          restore-keys: |
+            instagram-history-${{ secrets.TARGET_USERNAME }}-
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run daily workflow
+        env:
+          TARGET_USERNAME: ${{ secrets.TARGET_USERNAME }}
+          INSTAGRAM_USERNAME: ${{ secrets.INSTAGRAM_USERNAME }}
+          INSTAGRAM_PASSWORD: ${{ secrets.INSTAGRAM_PASSWORD }}
+        run: |
+          python daily_workflow.py \
+            --target "$TARGET_USERNAME" \
+            --login-user "$INSTAGRAM_USERNAME" \
+            --password "$INSTAGRAM_PASSWORD"
+
+      - name: Save snapshot history
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: history/
+          key: instagram-history-${{ secrets.TARGET_USERNAME }}-${{ github.run_id }}
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instagram-snapshots-${{ github.run_id }}
+          path: |
+            output/
+            history/
+          if-no-files-found: ignore
